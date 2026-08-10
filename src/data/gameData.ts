@@ -4,6 +4,9 @@ import { ORES } from '../types';
 export interface RockTier {
   name: string;
   jpName: string;
+  depth: string;
+  unlockCost: number;
+  description: string;
   maxHp: number;
   color: string;
   borderColor: string;
@@ -18,6 +21,9 @@ export const ROCK_TIERS: RockTier[] = [
   {
     name: 'Standard Rock',
     jpName: '普通の岩山',
+    depth: '深度 0m (地上)',
+    unlockCost: 0,
+    description: 'どこにでもある普通の岩山。基礎的な石や鉱物が手に入ります。',
     maxHp: 25,
     color: 'from-stone-600 to-stone-800',
     borderColor: 'border-stone-500',
@@ -33,6 +39,9 @@ export const ROCK_TIERS: RockTier[] = [
   {
     name: 'Iron Rich Rock',
     jpName: '鉄鉱脈の壁',
+    depth: '深度 150m',
+    unlockCost: 1500,
+    description: '頑丈な鉄や銅の鉱脈が眠る地層。',
     maxHp: 180,
     color: 'from-amber-800 to-stone-800',
     borderColor: 'border-amber-700',
@@ -50,6 +59,9 @@ export const ROCK_TIERS: RockTier[] = [
   {
     name: 'Silver & Crystal Cave',
     jpName: '銀と水晶の洞窟',
+    depth: '深度 800m',
+    unlockCost: 35000,
+    description: '眩い銀や魔力水晶が輝く神秘的な地下洞窟。',
     maxHp: 1200,
     color: 'from-cyan-700 to-blue-900',
     borderColor: 'border-cyan-500',
@@ -67,6 +79,9 @@ export const ROCK_TIERS: RockTier[] = [
   {
     name: 'Magma Core Block',
     jpName: 'マグマの核心岩',
+    depth: '深度 3,500m',
+    unlockCost: 800000,
+    description: '超高温のマグマと高価な貴金属・ミスリルが眠る地殻深部。',
     maxHp: 9000,
     color: 'from-orange-700 to-red-950',
     borderColor: 'border-orange-500',
@@ -84,6 +99,9 @@ export const ROCK_TIERS: RockTier[] = [
   {
     name: 'Obsidian Monolith',
     jpName: '黒曜石の古代モノリス',
+    depth: '深度 12,000m',
+    unlockCost: 25000000,
+    description: '古代文明の痕跡が残る漆黒の超硬質モノリス。',
     maxHp: 60000,
     color: 'from-purple-900 to-zinc-950',
     borderColor: 'border-purple-600',
@@ -100,6 +118,9 @@ export const ROCK_TIERS: RockTier[] = [
   {
     name: 'Celestial Diamond Core',
     jpName: '星屑の神殿コア',
+    depth: '深度 50,000m (最深部)',
+    unlockCost: 500000000,
+    description: '地球の深遠、神々の息吹が宿る究極の神殿コア。',
     maxHp: 400000,
     color: 'from-indigo-600 via-purple-600 to-pink-600',
     borderColor: 'border-pink-400',

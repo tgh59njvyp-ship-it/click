@@ -1,6 +1,6 @@
 {
-  "name": "Stone Mining Clicker",
-  "description": "鉱石を掘り進めて最強の採掘帝国を築くクリッカーゲーム",
+  "name": "3D 鉱石採掘 & 石炭精錬シミュレーター",
+  "description": "3D空間で岩を採掘し、石炭を使って鉱石をインゴット・延べ棒に精錬する本格3D採掘シミュレーションゲーム",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

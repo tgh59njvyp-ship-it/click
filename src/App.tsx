@@ -4,12 +4,29 @@ import {
   Bot, Factory, Atom, Trophy, RotateCcw, Volume2, VolumeX, Bomb, 
   Mountain, RefreshCw, BarChart3, Award, Coins, Flame as FlameIcon, ShoppingBag
 } from 'lucide-react';
-import { Resources, UpgradeItem, WorkerItem, Achievement, GameStats, FloatingText, Inventory, SmelteryQueueItem } from './types';
+import { Resources, UpgradeItem, WorkerItem, Achievement, GameStats, FloatingText, Inventory, SmelteryQueueItem, MiningLogItem, Particle } from './types';
 import { ROCK_TIERS, INITIAL_UPGRADES, INITIAL_WORKERS, ACHIEVEMENTS } from './data/gameData';
 import { ORES, SMELT_RECIPES, SmeltRecipe } from './types';
 import { soundManager } from './utils/audio';
+import { MiningLogPanel } from './components/MiningLogPanel';
+import { ThreeMiningCanvas } from './components/ThreeMiningCanvas';
 
 export default function App() {
+  // Mining Logs
+  const [miningLogs, setMiningLogs] = useState<MiningLogItem[]>([]);
+  const nextLogId = useRef(0);
+
+  const addLog = (text: string, type: MiningLogItem['type'] = 'damage') => {
+    const now = new Date();
+    const timeStr = `${now.getHours().toString().padStart(2, '0')}:${now.getMinutes().toString().padStart(2, '0')}:${now.getSeconds().toString().padStart(2, '0')}`;
+    const newItem: MiningLogItem = {
+      id: (nextLogId.current++).toString(),
+      time: timeStr,
+      text,
+      type
+    };
+    setMiningLogs(prev => [newItem, ...prev.slice(0, 49)]);
+  };
   // Game Resources (Money + Prestige)
   const [money, setMoney] = useState<number>(() => {
     const saved = localStorage.getItem('stone_clicker_money');
@@ -42,12 +59,31 @@ export default function App() {
     return saved ? parseInt(saved, 10) : 0;
   });
 
+  const [unlockedTiers, setUnlockedTiers] = useState<number[]>(() => {
+    const saved = localStorage.getItem('stone_clicker_unlocked_tiers');
+    return saved ? JSON.parse(saved) : [0];
+  });
+
+  const [showDepthModal, setShowDepthModal] = useState<boolean>(false);
+
   const currentTier = ROCK_TIERS[currentTierIndex];
 
   const [rockHp, setRockHp] = useState<number>(() => {
     const saved = localStorage.getItem('stone_clicker_hp');
     return saved ? parseFloat(saved) : ROCK_TIERS[0].maxHp;
   });
+
+  useEffect(() => {
+    localStorage.setItem('stone_clicker_unlocked_tiers', JSON.stringify(unlockedTiers));
+  }, [unlockedTiers]);
+
+  useEffect(() => {
+    localStorage.setItem('stone_clicker_tier', currentTierIndex.toString());
+  }, [currentTierIndex]);
+
+  useEffect(() => {
+    localStorage.setItem('stone_clicker_hp', rockHp.toString());
+  }, [rockHp]);
 
   // Upgrades & Workers
   const [upgrades, setUpgrades] = useState<UpgradeItem[]>(() => {
@@ -96,6 +132,53 @@ export default function App() {
   // Rock animation states
   const [isShaking, setIsShaking] = useState(false);
   const [clickScale, setClickScale] = useState(1);
+
+  // Particles state
+  const [particles, setParticles] = useState<Particle[]>([]);
+  const nextParticleId = useRef(0);
+
+  const spawnParticles = (clientX: number, clientY: number, targetRect: DOMRect) => {
+    const newParticles: Particle[] = [];
+    const count = 12;
+    const localX = clientX - targetRect.left;
+    const localY = clientY - targetRect.top;
+
+    for (let i = 0; i < count; i++) {
+      const angle = Math.random() * Math.PI * 2;
+      const speed = 2 + Math.random() * 8;
+      newParticles.push({
+        id: nextParticleId.current++,
+        x: localX,
+        y: localY,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed - 3.5,
+        color: ['bg-amber-300', 'bg-stone-300', 'bg-yellow-400', 'bg-orange-400', 'bg-white', 'bg-cyan-300'][Math.floor(Math.random() * 6)],
+        size: 5 + Math.random() * 6,
+        life: 0,
+        maxLife: 15 + Math.floor(Math.random() * 12)
+      });
+    }
+
+    setParticles(prev => [...prev, ...newParticles]);
+  };
+
+  useEffect(() => {
+    if (particles.length === 0) return;
+    const interval = setInterval(() => {
+      setParticles(prev =>
+        prev
+          .map(p => ({
+            ...p,
+            x: p.x + p.vx,
+            y: p.y + p.vy,
+            vy: p.vy + 0.55, // gravity
+            life: p.life + 1
+          }))
+          .filter(p => p.life < p.maxLife)
+      );
+    }, 25);
+    return () => clearInterval(interval);
+  }, [particles]);
 
   // Skills
   const [frenzyActive, setFrenzyActive] = useState(false);
@@ -160,6 +243,7 @@ export default function App() {
             if (recipe) {
               setMoney(m => m + recipe.outputPrice);
               soundManager.playBuy();
+              addLog(`【精錬完了】${recipe.jpName} が完成し、¥${recipe.outputPrice.toLocaleString()} で自動売却されました！`, 'smelt');
             }
             updated.shift(); // remove completed
           }
@@ -229,13 +313,16 @@ export default function App() {
     }
 
     if (newHp <= 0) {
-      // Rock broken!
+      // Rock broken! Respawn at current depth
       soundManager.playBreak();
       const earnedStoneCount = Math.floor(Math.random() * (currentTier.maxReward - currentTier.minReward + 1)) + currentTier.minReward;
       
       // Also drop random ores based on rock tier
       const droppedOreId = getRandomOreDrop();
       const droppedOreCount = Math.floor(Math.random() * 3) + 1;
+      const droppedOre = ORES.find(o => o.id === droppedOreId);
+
+      addLog(`【岩破壊】「${currentTier.jpName}」を破壊！ 石 +${earnedStoneCount} と ${droppedOre?.jpName || droppedOreId} +${droppedOreCount} を獲得しました！`, 'break');
 
       setInventory(prev => ({
         ...prev,
@@ -249,12 +336,35 @@ export default function App() {
         rocksBroken: prev.rocksBroken + 1
       }));
 
-      const nextIndex = (currentTierIndex + 1) % ROCK_TIERS.length;
-      setCurrentTierIndex(nextIndex);
-      newHp = ROCK_TIERS[nextIndex].maxHp;
+      newHp = currentTier.maxHp;
     }
 
     setRockHp(newHp);
+  };
+
+  const unlockTier = (tierIndex: number) => {
+    const tier = ROCK_TIERS[tierIndex];
+    if (unlockedTiers.includes(tierIndex)) {
+      setCurrentTierIndex(tierIndex);
+      setRockHp(tier.maxHp);
+      soundManager.playClick();
+      addLog(`【深度変更】${tier.jpName} (${tier.depth}) に移動しました。`, 'skill');
+      setShowDepthModal(false);
+      return;
+    }
+    if (money >= tier.unlockCost) {
+      setMoney(m => m - tier.unlockCost);
+      const newUnlocked = [...unlockedTiers, tierIndex];
+      setUnlockedTiers(newUnlocked);
+      setCurrentTierIndex(tierIndex);
+      setRockHp(tier.maxHp);
+      soundManager.playBuy();
+      addLog(`【深度解放】「${tier.jpName} (${tier.depth})」を新しく解放し、移動しました！`, 'skill');
+      setShowDepthModal(false);
+    } else {
+      soundManager.playClick();
+      addLog(`【資金不足】${tier.jpName} の解放には ¥${tier.unlockCost.toLocaleString()} が必要です。`, 'skill');
+    }
   };
 
   const handleRockClick = (e: React.MouseEvent<HTMLDivElement>) => {
@@ -266,12 +376,14 @@ export default function App() {
     setIsShaking(true);
     setTimeout(() => setIsShaking(false), 200);
 
-    setClickScale(0.95);
-    setTimeout(() => setClickScale(1), 100);
+    setClickScale(0.92);
+    setTimeout(() => setClickScale(1), 90);
 
     setStats(prev => ({ ...prev, totalClicks: prev.totalClicks + 1 }));
 
     const rect = e.currentTarget.getBoundingClientRect();
+    spawnParticles(e.clientX, e.clientY, rect);
+
     const x = e.clientX - rect.left;
     const y = e.clientY - rect.top;
 
@@ -292,6 +404,7 @@ export default function App() {
       ...inv,
       [oreId]: (inv[oreId] || 0) - sellCount
     }));
+    addLog(`【市場売却】${ore.jpName} × ${sellCount}個を ¥${earnedMoney.toLocaleString()} で売却しました。`, 'ore');
   };
 
   const sellAllOres = () => {
@@ -309,17 +422,24 @@ export default function App() {
       soundManager.playBuy();
       setMoney(m => m + totalEarned);
       setInventory(newInv);
+      addLog(`【一括売却】すべての鉱石を ¥${totalEarned.toLocaleString()} で売却しました！`, 'ore');
     }
   };
 
   const startSmelting = (recipe: SmeltRecipe) => {
     const currentCount = inventory[recipe.inputOreId] || 0;
-    if (currentCount < recipe.inputCount) return;
+    const coalCount = inventory['coal'] || 0;
+    if (currentCount < recipe.inputCount || coalCount < recipe.fuelCoalCount) {
+      soundManager.playClick();
+      addLog(`【材料・石炭不足】${recipe.jpName} の精錬には ${recipe.inputOreId === 'coal' ? '' : '鉱石と '}石炭 ${recipe.fuelCoalCount}個 が必要です。`, 'smelt');
+      return;
+    }
 
     soundManager.playBuy();
     setInventory(inv => ({
       ...inv,
-      [recipe.inputOreId]: (inv[recipe.inputOreId] || 0) - recipe.inputCount
+      [recipe.inputOreId]: (inv[recipe.inputOreId] || 0) - recipe.inputCount,
+      coal: (inv['coal'] || 0) - recipe.fuelCoalCount
     }));
 
     setSmelteryQueue(q => [
@@ -331,6 +451,7 @@ export default function App() {
         totalTime: 5
       }
     ]);
+    addLog(`【精錬開始】石炭 ${recipe.fuelCoalCount}個を使って ${recipe.jpName} の精錬を開始しました。`, 'smelt');
   };
 
   const buyUpgrade = (id: string) => {
@@ -343,6 +464,7 @@ export default function App() {
     soundManager.playBuy();
     setMoney(m => m - cost);
     setUpgrades(prev => prev.map(u => u.id === id ? { ...u, level: u.level + 1 } : u));
+    addLog(`【装備強化】「${upgrade.name}」を購入しました (Lv.${upgrade.level + 1})`, 'buy');
   };
 
   const buyWorker = (id: string) => {
@@ -355,6 +477,7 @@ export default function App() {
     soundManager.playBuy();
     setMoney(m => m - cost);
     setWorkers(prev => prev.map(w => w.id === id ? { ...w, level: w.level + 1 } : w));
+    addLog(`【自動化】「${worker.name}」を雇用しました (Lv.${worker.level + 1})`, 'buy');
   };
 
   const triggerDynamite = () => {
@@ -363,6 +486,7 @@ export default function App() {
     const blastDmg = currentTier.maxHp * 0.4;
     dealDamage(blastDmg, true);
     setDynamiteCooldown(30);
+    addLog(`【スキル】ダイナマイト爆破を発動！ 岩に大ダメージを与えました。`, 'skill');
   };
 
   const triggerFrenzy = () => {
@@ -370,6 +494,7 @@ export default function App() {
     soundManager.playCrit();
     setFrenzyActive(true);
     setFrenzyTimer(15);
+    addLog(`【スキル】狂乱採掘を発動！ 15秒間クリック力が2倍になります。`, 'skill');
   };
 
   const handlePrestige = () => {
@@ -491,6 +616,19 @@ export default function App() {
         <div className="lg:col-span-7 flex flex-col bg-[#111827]/70 backdrop-blur-md border border-slate-800/80 rounded-3xl p-6 relative overflow-hidden shadow-2xl">
           <div className="absolute top-0 right-0 w-64 h-64 bg-amber-500/5 rounded-full blur-3xl pointer-events-none" />
 
+          {/* Depth Map Button */}
+          <div className="mb-4 z-10 flex items-center justify-between">
+            <button
+              onClick={() => setShowDepthModal(true)}
+              className="px-4 py-2.5 bg-gradient-to-r from-amber-600 to-amber-700 hover:from-amber-500 hover:to-amber-600 text-white rounded-2xl font-black text-xs shadow-lg flex items-center gap-2 border border-amber-500/40 transition"
+            >
+              <span>🗺️ 深度マップ・解放 ({currentTier.depth})</span>
+              <span className="bg-black/40 px-2.5 py-0.5 rounded-full text-[10px] text-amber-300 font-mono">
+                {unlockedTiers.length} / {ROCK_TIERS.length} 解放
+              </span>
+            </button>
+          </div>
+
           {/* Tier Header */}
           <div className="flex items-center justify-between mb-6 z-10 bg-[#0d1322]/80 p-4 rounded-2xl border border-slate-800">
             <div>
@@ -530,24 +668,14 @@ export default function App() {
             </div>
           </div>
 
-          {/* Clickable Rock */}
-          <div className="flex-1 flex items-center justify-center my-6 z-10">
-            <div
-              onClick={handleRockClick}
-              style={{ transform: `scale(${clickScale})` }}
-              className={`relative cursor-pointer transition-transform duration-100 select-none group flex flex-col items-center justify-center w-72 h-72 md:w-88 md:h-88 rounded-3xl bg-gradient-to-br ${currentTier.color} border-4 ${currentTier.borderColor} shadow-[0_20px_50px_rgba(0,0,0,0.7)] ${isShaking ? 'animate-pulse scale-95' : 'hover:scale-[1.02]'}`}
-            >
-              <div className="absolute inset-5 rounded-2xl bg-black/40 border border-white/10 flex flex-col items-center justify-center p-6 text-center shadow-inner backdrop-blur-sm">
-                <Mountain className="w-24 h-24 text-white/40 mb-3 group-hover:scale-110 group-hover:rotate-3 transition-transform duration-300 drop-shadow-lg" />
-                <span className="text-white font-black text-lg tracking-wider drop-shadow">ここをクリックして採掘！</span>
-                <span className="text-xs text-amber-300/90 mt-1 font-medium bg-black/50 px-3 py-1 rounded-full border border-amber-500/30">
-                  色々な鉱物が確率でドロップ！
-                </span>
-              </div>
-
-              {/* Glowing highlight */}
-              <div className="absolute -top-12 -right-12 w-40 h-40 bg-white/10 rounded-full blur-2xl pointer-events-none" />
-            </div>
+          {/* 3D Clickable Rock Canvas */}
+          <div className="flex-1 flex items-center justify-center my-4 z-10 relative overflow-hidden">
+            <ThreeMiningCanvas
+              currentTier={currentTier}
+              rockHp={rockHp}
+              onMine={handleRockClick}
+              isShaking={isShaking}
+            />
           </div>
 
           {/* Action Skills */}
@@ -743,7 +871,8 @@ export default function App() {
                 {SMELT_RECIPES.map(recipe => {
                   const inputOre = ORES.find(o => o.id === recipe.inputOreId);
                   const currentCount = inventory[recipe.inputOreId] || 0;
-                  const canSmelt = currentCount >= recipe.inputCount;
+                  const coalCount = inventory['coal'] || 0;
+                  const canSmelt = currentCount >= recipe.inputCount && coalCount >= recipe.fuelCoalCount;
 
                   return (
                     <div 
@@ -759,7 +888,7 @@ export default function App() {
                         </div>
                         <p className="text-xs text-slate-400 mt-1">{recipe.description}</p>
                         <p className="text-[11px] text-slate-300 mt-1 font-medium">
-                          必要素材: <span className={inputOre?.color}>{inputOre?.jpName}</span> × {recipe.inputCount} (所持: {currentCount})
+                          必要素材: <span className={inputOre?.color}>{inputOre?.jpName}</span> × {recipe.inputCount} (所持: {currentCount}) ＋ <span className="text-zinc-300">石炭</span> × {recipe.fuelCoalCount} (所持: {coalCount})
                         </p>
                       </div>
 
@@ -997,7 +1126,107 @@ export default function App() {
           </div>
         </div>
 
+        {/* Mining Log Panel at bottom */}
+        <MiningLogPanel logs={miningLogs} onClear={() => setMiningLogs([])} />
+
       </main>
+
+      {/* Depth Map Modal */}
+      {showDepthModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md p-4 animate-fadeIn">
+          <div className="bg-[#111827] border border-slate-700 w-full max-w-2xl rounded-3xl p-6 shadow-2xl flex flex-col max-h-[90vh]">
+            <div className="flex items-center justify-between pb-4 border-b border-slate-800 mb-4">
+              <div>
+                <h3 className="text-lg font-black text-white flex items-center gap-2">
+                  🗺️ 採掘深度マップ & 解放
+                </h3>
+                <p className="text-xs text-slate-400 mt-0.5">お金を集めてより深い地層を解放し、高級な鉱石を手に入れよう！</p>
+              </div>
+              <button
+                onClick={() => setShowDepthModal(false)}
+                className="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-xl text-xs font-bold transition"
+              >
+                ✕ 閉じる
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto space-y-3 pr-1 custom-scrollbar">
+              {ROCK_TIERS.map((tier, idx) => {
+                const isUnlocked = unlockedTiers.includes(idx);
+                const isCurrent = currentTierIndex === idx;
+                const canAfford = money >= tier.unlockCost;
+
+                return (
+                  <div
+                    key={idx}
+                    className={`p-4 rounded-2xl border transition flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 ${
+                      isCurrent
+                        ? 'bg-amber-950/20 border-amber-500/50 shadow-lg shadow-amber-950/20'
+                        : isUnlocked
+                        ? 'bg-[#0d1322] border-slate-700 hover:border-slate-600'
+                        : 'bg-[#090d16] border-slate-800/80 opacity-80'
+                    }`}
+                  >
+                    <div className="space-y-1">
+                      <div className="flex items-center gap-2">
+                        <span className="text-xs font-mono font-bold bg-slate-800 text-slate-300 px-2 py-0.5 rounded border border-slate-700">
+                          {tier.depth}
+                        </span>
+                        {isCurrent ? (
+                          <span className="text-[10px] bg-amber-500 text-black px-2 py-0.5 rounded font-black tracking-wide">
+                            採掘中
+                          </span>
+                        ) : isUnlocked ? (
+                          <span className="text-[10px] bg-emerald-500/20 text-emerald-400 px-2 py-0.5 rounded border border-emerald-500/30 font-bold">
+                            解放済
+                          </span>
+                        ) : (
+                          <span className="text-[10px] bg-slate-800 text-slate-400 px-2 py-0.5 rounded border border-slate-700 font-bold">
+                            未解放
+                          </span>
+                        )}
+                      </div>
+                      <h4 className="text-base font-extrabold text-white">{tier.jpName}</h4>
+                      <p className="text-xs text-slate-400">{tier.description}</p>
+                      <div className="text-[11px] text-amber-300 font-medium">
+                        耐久度(HP): {tier.maxHp.toLocaleString()} | 報酬: 石 {tier.minReward}〜{tier.maxReward}個
+                      </div>
+                    </div>
+
+                    <div className="shrink-0 w-full sm:w-auto text-right">
+                      {isUnlocked ? (
+                        <button
+                          onClick={() => unlockTier(idx)}
+                          disabled={isCurrent}
+                          className={`w-full sm:w-auto px-5 py-2.5 rounded-xl font-extrabold text-xs transition ${
+                            isCurrent
+                              ? 'bg-slate-800 text-slate-500 border border-slate-700 cursor-default'
+                              : 'bg-amber-600 hover:bg-amber-500 text-white shadow-lg shadow-amber-950/40 cursor-pointer'
+                          }`}
+                        >
+                          {isCurrent ? '現在の深度' : '移動する'}
+                        </button>
+                      ) : (
+                        <button
+                          onClick={() => unlockTier(idx)}
+                          disabled={!canAfford}
+                          className={`w-full sm:w-auto px-5 py-2.5 rounded-xl font-extrabold text-xs transition shadow-lg ${
+                            canAfford
+                              ? 'bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white cursor-pointer shadow-emerald-950/40'
+                              : 'bg-slate-800/80 text-slate-500 border border-slate-700 cursor-not-allowed'
+                          }`}
+                        >
+                          ¥{tier.unlockCost.toLocaleString()} で解放
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
