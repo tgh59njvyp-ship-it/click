@@ -1,0 +1,6 @@
+{
+  "name": "Stone Mining Clicker",
+  "description": "鉱石を掘り進めて最強の採掘帝国を築くクリッカーゲーム",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
